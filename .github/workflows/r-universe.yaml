@@ -9,3 +9,5 @@ jobs:
   build:
     name: R-universe testing
     uses: r-universe-org/workflows/.github/workflows/build.yml@v3
+    with:
+      universe: bimsbbioinfo
