@@ -1,0 +1,26 @@
+Package: BPCellsZarr
+Title: Zarr and AnnData-Zarr Matrix Backends for BPCells
+Version: 0.0.0.9000
+Authors@R: 
+    person("Artür", "Manukyan", , "artuer.manukyan@mdc-berlin.de", role = c("aut", "cre"))
+Description: A companion to BPCells that opens matrices stored in zarr (v2
+    and v3) and AnnData-zarr stores as BPCells iterable matrices, reading
+    them with the Rcppz5 package.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Imports: 
+    BPCells,
+    methods,
+    Rcpp,
+    Rcppz5
+LinkingTo: 
+    BPCells,
+    Rcpp,
+    Rcppz5
+SystemRequirements: C++17
+Suggests: 
+    Matrix,
+    testthat (>= 3.0.0)
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.2
+Config/testthat/edition: 3
