@@ -36,6 +36,9 @@ jobs:
         run: |
           install.packages("Rcppz5", repos = "https://bimsbbioinfo.r-universe.dev", type = "source")
 
+      - name: Install HDF5
+        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev
+
       - name: Install BPCells
         shell: Rscript {0}
         run: |
