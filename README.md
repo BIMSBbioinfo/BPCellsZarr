@@ -1,8 +1,9 @@
 # BPCellsZarr
 
-BPCellsZarr opens matrices stored in **zarr** as [BPCells](https://github.com/bnprks/BPCells)
-matrices. It reads AnnData-zarr stores (zarr v2 and v3), without loading them into memory: 
-the data stays in the store and is streamed in chunks when you use the matrix.
+BPCellsZarr is an experimental package that opens matrices stored in **zarr** 
+as [BPCells](https://github.com/bnprks/BPCells) matrices. It reads AnnData-zarr 
+stores (zarr v2 and v3), without loading them into memory: the data stays in 
+the store and is streamed in chunks when you use the matrix.
 
 ## Installation
 
