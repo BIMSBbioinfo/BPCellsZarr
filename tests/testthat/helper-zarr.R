@@ -23,7 +23,8 @@ zarr_types <- list(
   "<i4" = list(v3 = "int32", size = 4, enc = function(x) writeBin(as.integer(x), raw(), size = 4)),
   "<i8" = list(v3 = "int64", size = 8, enc = int64_bytes),
   "<u4" = list(v3 = "uint32", size = 4, enc = u32_bytes),
-  "|u1" = list(v3 = "uint8", size = 1, enc = function(x) writeBin(as.integer(x), raw(), size = 1))
+  "|u1" = list(v3 = "uint8", size = 1, enc = function(x) writeBin(as.integer(x), raw(), size = 1)),
+  "|b1" = list(v3 = "bool", size = 1, enc = function(x) as.raw(as.integer(x)))
 )
 
 json_vec <- function(x) paste0("[", paste(x, collapse = ", "), "]")
@@ -96,6 +97,16 @@ write_dataframe_index <- function(store, axis, names) {   # zarr v2 only
   write_group(file.path(store, axis),
               '{"_index": "_index", "column-order": [], "encoding-type": "dataframe", "encoding-version": "0.2.0"}')
   write_strings_v2(file.path(store, axis, "_index"), names)
+}
+
+# An index in AnnData's newer "nullable-string-array" encoding: a group holding
+# the strings and a mask of missing entries (all FALSE for an index). zarr v2.
+write_nullable_index <- function(store, axis, names) {
+  index <- file.path(store, axis, "_index")
+  unlink(index, recursive = TRUE)
+  write_group(index, '{"na-value": "NaN", "encoding-type": "nullable-string-array", "encoding-version": "0.1.0"}')
+  write_strings_v2(file.path(index, "values"), names)
+  write_array_v2(file.path(index, "mask"), rep(FALSE, length(names)), "|b1", chunks = length(names))
 }
 
 # The sparse matrix `m` (a dgCMatrix, obs x var) as the AnnData group `group`

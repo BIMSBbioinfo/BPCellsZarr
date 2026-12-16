@@ -109,7 +109,19 @@ test_that("names are matched to dimensions by length, and not inferred when ambi
   expect_null(rownames(open_matrix_anndata_zarr(store)))
 })
 
-test_that("a numeric obs index (as in SpatialData's xenium table) gives decimal names", {
+test_that("indices stored as nullable string arrays (a values/mask group) give names", {
+  m <- random_anndata_matrix(12, 5)
+  store <- new_store("nullable_index")
+  write_anndata_zarr(store, m, "csr")
+  write_nullable_index(store, "obs", rownames(m))
+  write_nullable_index(store, "var", colnames(m))
+  mat <- open_matrix_anndata_zarr(store)
+  expect_identical(colnames(mat), rownames(m))
+  expect_identical(rownames(mat), colnames(m))
+  expect_equal(as_dgc(mat), expected(m), ignore_attr = TRUE)
+})
+
+test_that("a numeric obs index (as in some real tables) gives decimal names", {
   m <- random_anndata_matrix(12, 5)
   store <- new_store("numeric_index")
   write_anndata_zarr(store, m, "csr")
@@ -163,7 +175,7 @@ test_that("any group can be opened, including a layer and a nested AnnData root"
   expect_equal(as_dgc(open_matrix_anndata_zarr(store, group = "/layers/counts/")), expected(m),
                ignore_attr = TRUE)
 
-  # an AnnData object inside a larger store, as a SpatialData table is
+  # an AnnData object inside a larger store
   outer <- new_store("outer")
   write_group(outer)
   write_group(file.path(outer, "tables"))

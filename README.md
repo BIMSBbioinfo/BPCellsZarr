@@ -1,19 +1,8 @@
 # BPCellsZarr
 
 BPCellsZarr opens matrices stored in **zarr** as [BPCells](https://github.com/bnprks/BPCells)
-matrices. It reads AnnData-zarr stores (zarr v2 and v3), including the tables inside
-SpatialData `.zarr` stores, without loading them into memory: the data stays in the
-store and is streamed in chunks when you use the matrix.
-
-```r
-library(BPCellsZarr)
-
-mat <- open_matrix_anndata_zarr("visium.zarr/tables/table")
-```
-
-The result is a normal BPCells matrix, so everything BPCells does with a matrix works
-on it: delayed transforms, `colSums()`, subsetting, conversion to BPCells' own on-disk
-format, and the tools built on BPCells.
+matrices. It reads AnnData-zarr stores (zarr v2 and v3), without loading them into memory: 
+the data stays in the store and is streamed in chunks when you use the matrix.
 
 ## Installation
 
@@ -31,61 +20,87 @@ remotes::install_local("path/to/BPCellsZarr")
 
 A C++17 compiler is needed to build the package.
 
+The example below also uses [anndataR](https://github.com/scverse/anndataR), which
+ships a small zarr v3 AnnData store. It is on Bioconductor and is only needed to follow
+the example:
+
+```r
+# install.packages("BiocManager")
+BiocManager::install("anndataR")
+```
+
 ## Usage
 
 `open_matrix_anndata_zarr()` takes the path of the AnnData group, the one that holds
-`X`, `obs` and `var`. For a SpatialData store that is `<store>.zarr/tables/<name>`.
+`X`, `obs` and `var`. As an example, anndataR ships `example_v3.zarr`, a small zarr v3
+AnnData store (50 cells, 100 genes) as a zip file:
 
 ```r
 library(BPCells)
 library(BPCellsZarr)
+library(anndataR)
 
-mat <- open_matrix_anndata_zarr("visium.zarr/tables/table")
+zip <- system.file("extdata", "example_v3.zarr.zip", package = "anndataR")
+unzip(zip, exdir = tempdir())
+store <- file.path(tempdir(), "example_v3.zarr")
+
+mat <- open_matrix_anndata_zarr(store)
 mat
-#> 31053 x 6484 IterableMatrix object with class AnnDataMatrixZarr
+#> 100 x 50 IterableMatrix object with class AnnDataMatrixZarr
 #>
-#> Row names: Xkr4, Gm1992 ... CAAA01147332.1
-#> Col names: AAACAAGTATCTCCCA-1, AAACACCAATAACTGC-1 ... TTGTTTGTGTAAATTC-1
+#> Row names: Gene000, Gene001 ... Gene099
+#> Col names: Cell000, Cell001 ... Cell049
 #>
 #> Data type: float
 #> Storage order: column major
 #>
 #> Queued Operations:
-#> 1. AnnData zarr matrix in store .../visium.zarr/tables/table, group X
+#> 1. AnnData zarr matrix in store .../example_v3.zarr, group X
 ```
 
 As in BPCells' own AnnData reader, genes (`var`) are the **rows** and cells (`obs`) are
-the **columns**, the transpose of how AnnData shows `X`. Row and column names come from
-the `var` and `obs` indices.
+the **columns**, the transpose of how AnnData shows `X` (50 cells x 100 genes here).
+Row and column names come from the `var` and `obs` indices.
 
 Use it like any BPCells matrix:
 
 ```r
 dim(mat)
-#> [1] 31053  6484
+#> [1] 100  50
 
-head(rowSums(mat), 3)         # BPCells::rowSums, streamed from the store
-#>    Xkr4  Gm1992 Gm37381
-#>    1684       4       1
+round(head(colSums(mat), 4), 2)   # BPCells::colSums, streamed from the store
+#> Cell000 Cell001 Cell002 Cell003
+#>   94.70   94.52   94.62   96.89
 
-small <- mat[1:5, 1:3]        # a lazy subset, nothing is read yet
-as(small, "dgCMatrix")        # now it is read, as a sparse matrix in memory
-#> 5 x 3 sparse Matrix of class "dgCMatrix"
-#>         AAACAAGTATCTCCCA-1 AAACACCAATAACTGC-1 AAACAGAGCGACTCCT-1
-#> Xkr4                     2                  .                  .
-#> Gm1992                   .                  .                  .
-#> Gm37381                  .                  .                  .
-#> Rp1                      .                  .                  .
-#> Sox17                    .                  .                  .
+as(mat[1:4, 1:3], "dgCMatrix")    # a lazy subset, read into memory only now
+#> 4 x 3 sparse Matrix of class "dgCMatrix"
+#>           Cell000   Cell001   Cell002
+#> Gene000 1.3469266 0.6892936 1.1073005
+#> Gene001 1.0636960 .         0.6996704
+#> Gene002 1.7479203 .         1.1073005
+#> Gene003 0.6670749 0.6892936 0.6996704
 ```
 
 ### Other matrices in the store
 
-`group` selects the matrix inside the store. `X` is the default; layers work the same
-way:
+`group` selects the matrix inside the store. `X` is the default. This store also keeps
+its counts as a CSR layer and as a CSC layer, and both open:
 
 ```r
-counts <- open_matrix_anndata_zarr("visium.zarr/tables/table", group = "layers/counts")
+counts     <- open_matrix_anndata_zarr(store, group = "layers/counts")      # csr_matrix
+csc_counts <- open_matrix_anndata_zarr(store, group = "layers/csc_counts")  # csc_matrix
+```
+
+The two give the same matrix, and both match the dense copy of the counts kept in the
+store (`layers/dense_counts`). Only the way they are stored differs: a CSR layer is
+read column-major and a CSC layer row-major (`BPCells::storage_order()` says which).
+
+Dense layers are not supported yet:
+
+```r
+open_matrix_anndata_zarr(store, group = "layers/dense_counts")
+#> Error: 'layers/dense_counts' is a dense array. BPCellsZarr reads sparse AnnData
+#> matrices (csr_matrix and csc_matrix) so far.
 ```
 
 ### Convert to BPCells' format
@@ -94,7 +109,7 @@ Reading through zarr is convenient. For heavy repeated analysis you can copy the
 into BPCells' own compressed format once:
 
 ```r
-local <- write_matrix_dir(mat, "visium_bpcells")
+local <- write_matrix_dir(mat, "example_bpcells")
 ```
 
 ## How it works
@@ -127,8 +142,8 @@ on the way.
 | | |
 |---|---|
 | Sparse `csr_matrix` and `csc_matrix`, zarr v2 and v3 | supported |
-| Any group in the store (`X`, `layers/...`, a SpatialData table) | supported |
-| Names from `obs` and `var` (strings or numbers) | supported |
+| Any group in the store (`X`, `layers/...`, an AnnData object nested in a larger store) | supported |
+| Names from `obs` and `var` (strings, nullable strings or numbers) | supported |
 | Dense `X` | not yet (clear error) |
 | Writing zarr | not yet |
 | Remote stores (S3, GCS), zip stores | not yet |
@@ -140,24 +155,3 @@ so those open but can do little.
 
 If `obs` and `var` have the same length, no names are inferred because it is not clear
 which axis is which; the matrix then has no dimnames.
-
-## Testing
-
-```r
-devtools::test()
-```
-
-The tests write small zarr stores from R, so no Python is needed. To also compare a real
-store with a reconstruction made straight from its arrays, point an environment variable
-at an AnnData group:
-
-```r
-Sys.setenv(BPCELLSZARR_TEST_STORE = "visium.zarr/tables/table")
-devtools::test(filter = "real-store")
-```
-
-See `DESIGN.md` for the design decisions behind the package.
-
-## License
-
-MIT

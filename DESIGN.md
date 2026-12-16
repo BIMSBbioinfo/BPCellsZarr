@@ -1,8 +1,7 @@
 # BPCellsZarr: design
 
 BPCellsZarr opens matrices stored in zarr, mainly AnnData-zarr (`.h5ad`'s
-zarr twin, and the `tables/*` of SpatialData), as BPCells `IterableMatrix`
-objects. Everything BPCells does with a matrix (delayed transforms, stats,
+zarr twin), as BPCells `IterableMatrix` objects. Everything BPCells does with a matrix (delayed transforms, stats,
 `write_matrix_dir()`, `convert_matrix_type()`, ...) then works on data that
 stays in the zarr store.
 
@@ -74,13 +73,18 @@ elements) costs nothing. The interface can grow by appending fields.
   an error, never a wrap.
 - Names: `obs` / `var` index arrays, matched to the matrix dimensions by
   length. If both have the same length no names are inferred (as in BPCells).
+- An `obs` / `var` index can be a plain string array, a numeric array, or (newer
+  AnnData, as in anndataR's `example_v3.zarr`) a `nullable-string-array` group with
+  `values` and `mask` arrays. For that last form the `values` are the names and the
+  mask is not read: an index cannot have missing entries, and Rcppz5 does not read
+  zarr v3 `bool` arrays yet.
 - Names must reach BPCells as plain character vectors. BPCells reads them on the
   worker thread that runs the matrix, and R builds the elements of a lazily
   converted vector (`as.character()` of numbers, or Rcpp coercing a numeric
   vector) on first access: that allocates R memory off the main thread and
   corrupts R's protect stack (seen as `stack imbalance` warnings and, once, as
-  `R_Reprotect: only -3 protected items`). The SpatialData xenium table has an
-  int64 `obs` index, which is how this showed up. BPCellsZarr converts index
+  `R_Reprotect: only -3 protected items`). A real table with an
+  int64 `obs` index is how this showed up. BPCellsZarr converts index
   values to decimal strings itself (`sprintf("%.0f")`; `as.character(100000)`
   is `"1e+05"`), and BPCells' C interface also copies names on the main thread.
 - BPCells has no operations on `uint64` matrices (only `uint32`, `float` and
@@ -88,12 +92,12 @@ elements) costs nothing. The interface can grow by appending fields.
   most transforms and `as(, "dgCMatrix")` are unavailable. This is BPCells'
   limit, it applies to its HDF5 reader as well.
 - Row indices within a column are **not** required to be sorted in the store.
-  Real tables often are not: the 10x-derived visium table in the SpatialData
-  examples stores every row's column indices in descending order (checked by
-  decoding the blosc chunk directly, so it is the data, not the reader).
-  BPCells puts rows in order when it converts a matrix (`as(, "dgCMatrix")`,
-  `write_matrix_dir()`); both were checked on that table and give a valid
-  matrix identical to a sort-tolerant reference built from the raw arrays.
+  Real tables often are not: 10x-derived tables store every row's column
+  indices in descending order (checked by decoding a blosc chunk directly, so
+  it is the data, not the reader). BPCells puts rows in order when it converts
+  a matrix (`as(, "dgCMatrix")`, `write_matrix_dir()`); both were checked on
+  such a table and give a valid matrix identical to a sort-tolerant reference
+  built from the raw arrays.
   Other operations on a matrix that is read unsorted have not been checked,
   and BPCells' HDF5 reader has the same property for unsorted `.h5ad` files.
 
@@ -101,9 +105,9 @@ elements) costs nothing. The interface can grow by appending fields.
 
 | Phase | What | Needs | Status |
 | --- | --- | --- | --- |
-| 1 | Read sparse AnnData-zarr (`csr_matrix`, `csc_matrix`), zarr v2 and v3 | BPCells C interface (`export-cpp-api`), Rcppz5 buffer API | done: 91 test expectations, and four real stores checked (6 expectations each) |
+| 1 | Read sparse AnnData-zarr (`csr_matrix`, `csc_matrix`), zarr v2 and v3 | BPCells C interface (`export-cpp-api`), Rcppz5 buffer API | done: 105 test expectations, four real stores checked (6 expectations each), and anndataR's `example_v3.zarr` opens |
 | 2 | Dense `X` (a 2D zarr array) | N-D reads in BPCellsZarr, as BPCells does for dense HDF5 | not started (a dense `X` is a clear error today) |
-| 3 | SpatialData tables (`tables/<name>/X`, layers, `obsm`) | Phase 1; a thin wrapper that locates the group | not started (any group, such as `layers/counts` or a table's root, can already be opened with `group =`) |
+| 3 | AnnData objects nested in a larger store (`tables/<name>/X`, layers, `obsm`) | Phase 1; a thin wrapper that locates the group | not started (any group, such as `layers/counts` or a table's root, can already be opened with `group =`) |
 | 4 | Writing (`write_matrix_anndata_zarr()`) | An append-style writer in Rcppz5 and a matching *sink* interface in BPCells | not started |
 | 5 | Remote stores (S3, GCS), zip stores | Rcppz5 (z5 has S3 handles; not wired) | not started |
 

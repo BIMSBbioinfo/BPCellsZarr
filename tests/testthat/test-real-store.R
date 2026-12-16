@@ -1,6 +1,6 @@
 # Compare against a real AnnData zarr store, if one is given: set
-# BPCELLSZARR_TEST_STORE to the path of an AnnData group (e.g. the
-# `tables/table` of a SpatialData store). The reference is built straight from
+# BPCELLSZARR_TEST_STORE to the path of an AnnData group (e.g. an
+# AnnData object nested in a larger store, such as `sample.zarr/tables/table`). The reference is built straight from
 # the arrays with Rcppz5 and Matrix, without BPCells.
 #
 # Real stores are often not in canonical form: 10x-derived tables keep the

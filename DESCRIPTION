@@ -19,6 +19,7 @@ LinkingTo:
     Rcppz5
 SystemRequirements: C++17
 Suggests: 
+    anndataR,
     Matrix,
     testthat (>= 3.0.0)
 Roxygen: list(markdown = TRUE)

@@ -18,7 +18,7 @@
 #' unsigned integers; one that does not fit is an error, not a silent wrap.
 #'
 #' @param path Path of the AnnData zarr store: the group that holds `X`, `obs`
-#'   and `var`. For the table of a SpatialData store that is, for example,
+#'   and `var`. For an AnnData object nested in a larger store that is, for example,
 #'   `"sample.zarr/tables/table"`.
 #' @param group Path of the matrix inside the store: `"X"`, `"layers/counts"`,
 #'   and so on.
@@ -121,16 +121,27 @@ anndata_zarr_index <- function(path, axis) {
   }
   index <- Rcppz5::z5_attributes(path, axis)[["_index"]]
   if (!is.character(index) || length(index) != 1L) index <- "_index"
-  length <- zarr_array_length(path, zarr_child(axis, index))
+  key <- zarr_child(axis, index)
+  length <- zarr_array_length(path, key)
+  # Newer AnnData writes an index of pandas' nullable strings as a group with a
+  # `values` array (and a `mask` of missing entries). An index cannot have
+  # missing entries, so the values are the names and the mask is not read.
+  if (is.null(length) && dir.exists(file.path(path, key))) {
+    encoding <- tryCatch(Rcppz5::z5_attributes(path, key)[["encoding-type"]], error = function(e) NULL)
+    if (identical(encoding, "nullable-string-array")) {
+      key <- zarr_child(key, "values")
+      length <- zarr_array_length(path, key)
+    }
+  }
   if (is.null(length) || length(length) != 1L) {
     stop("could not find the 1D index '", index, "' of '", axis, "'")
   }
-  list(key = zarr_child(axis, index), length = length)
+  list(key = key, length = length)
 }
 
 # The values of an obs / var index as names: plain character vectors.
 #
-# AnnData allows a numeric index (the SpatialData xenium table has an int64
+# AnnData allows a numeric index (some real tables have an int64
 # obs index); anndata turns it into strings, and so do we, in decimal notation
 # (as.character(100000) is "1e+05").
 #

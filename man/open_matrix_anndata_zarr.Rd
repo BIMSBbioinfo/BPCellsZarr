@@ -8,7 +8,7 @@ open_matrix_anndata_zarr(path, group = "X", buffer_size = 16384L)
 }
 \arguments{
 \item{path}{Path of the AnnData zarr store: the group that holds \code{X}, \code{obs}
-and \code{var}. For the table of a SpatialData store that is, for example,
+and \code{var}. For an AnnData object nested in a larger store that is, for example,
 \code{"sample.zarr/tables/table"}.}
 
 \item{group}{Path of the matrix inside the store: \code{"X"}, \code{"layers/counts"},
