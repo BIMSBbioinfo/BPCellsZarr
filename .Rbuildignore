@@ -3,3 +3,7 @@
 ^\.gitignore$
 ^src/Makevars$
 
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^\.github$
