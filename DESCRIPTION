@@ -22,6 +22,8 @@ Suggests:
     anndataR,
     Matrix,
     testthat (>= 3.0.0)
+Remotes: 
+    Artur-man/BPCells/r@export-cpp-api,
 Roxygen: list(markdown = TRUE)
 Config/roxygen2/version: 8.1.2
 Config/testthat/edition: 3
