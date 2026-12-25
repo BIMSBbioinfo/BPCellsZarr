@@ -52,7 +52,7 @@ open_matrix_anndata_zarr <- function(path, group = "X", buffer_size = 16384L) {
   info <- anndata_zarr_info(path, group)
   res <- new("AnnDataMatrixZarr",
     path = path, group = group, type = info$type, buffer_size = buffer_size,
-    dim = info$dim, dimnames = normalized_dimnames(info$row_names, info$col_names),
+    dim = info$dim, dimnames = list(info$row_names, info$col_names),
     transpose = info$row_major
   )
   # `res` is in the orientation of AnnData (obs x var); BPCells' is var x obs
@@ -76,14 +76,16 @@ setClass("AnnDataMatrixZarr",
 )
 
 setMethod("matrix_type", "AnnDataMatrixZarr", function(x) x@type)
+# The matrix has no BPCells matrices inside it. The default method looks for a
+# `matrix` slot and fails without one, and t() calls it.
 setMethod("matrix_inputs", "AnnDataMatrixZarr", function(x) list())
 setMethod("iterate_matrix", "AnnDataMatrixZarr", function(x) {
   # the loader reads the matrix as it is stored, column-major; `x` may be its
-  # transpose, and its names are those of the dimensions as seen by the loader
+  # transpose, and its names are those of the dimensions as seen by the loader.
+  # The names go to BPCells as they are (NULL for none): it checks and copies them.
   if (x@transpose) x <- t(x)
-  dn <- denormalize_dimnames(x@dimnames)
   zarr_csc_loader_cpp(
-    x@path, x@group, x@type, x@dim[1], dn[[1]], dn[[2]],
+    x@path, x@group, x@type, x@dim[1], x@dimnames[[1]], x@dimnames[[2]],
     x@buffer_size, min(1024L, x@buffer_size)
   )
 })
@@ -217,7 +219,9 @@ anndata_zarr_info <- function(path, group) {
   names_for <- function(extent) {
     if (is.null(obs) || is.null(var) || obs$length == var$length) return(NULL)
     index <- if (obs$length == extent) obs else if (var$length == extent) var else NULL
-    if (is.null(index)) NULL else index_names(Rcppz5::z5_read(path, index$key), index$key)
+    if (is.null(index)) return(NULL)
+    names <- index_names(Rcppz5::z5_read(path, index$key), index$key)
+    if (length(names)) names else NULL   # BPCells' convention: NULL, not character(0)
   }
 
   list(

@@ -3,11 +3,9 @@
 export(open_matrix_anndata_zarr)
 importClassesFrom(BPCells,IterableMatrix)
 importFrom(BPCells,
-  denormalize_dimnames,
   iterate_matrix,
   matrix_inputs,
   matrix_type,
-  normalized_dimnames,
   short_description
 )
 importFrom(Rcpp,sourceCpp)

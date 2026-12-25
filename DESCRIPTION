@@ -16,6 +16,7 @@ Imports:
 LinkingTo: 
     BPCells,
     Rcpp,
+    RcppEigen,
     Rcppz5
 SystemRequirements: C++17
 Suggests: 
@@ -23,7 +24,7 @@ Suggests:
     Matrix,
     testthat (>= 3.0.0)
 Remotes: 
-    Artur-man/BPCells/r@export-cpp-api
+    Artur-man/BPCells/r@xptr-cpp-route
 Additional_repositories: https://bimsbbioinfo.r-universe.dev
 Roxygen: list(markdown = TRUE)
 Config/roxygen2/version: 8.1.2
