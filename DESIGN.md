@@ -34,7 +34,11 @@ support lives in a companion package, so BPCells' build does not grow
   BPCells takes it from there. BPCells exports no function for this.
 
 Not on CRAN: BPCellsZarr depends on Rcppz5, which is not either. Install from
-r-universe or GitHub.
+r-universe or GitHub. BPCells has to be the `companion_tools` branch of BIMSBbioinfo/BPCells,
+the one that installs the headers: `src/bpcells_check.h` is included first by
+every source file and stops the build with that instruction when a header is
+missing (BPCells from CRAN or from another branch), and `.onLoad()` warns if
+the BPCells that is loaded has no headers any more.
 
 ## Data flow
 
@@ -59,8 +63,9 @@ read position and chunk cache.
 
 BPCells installs eight headers (`R_xptr_wrapper.h`, `arrayIO/array_interfaces.h`,
 `arrayIO/bp128.h`, `matrixIterators/{MatrixIterator,MatrixOps,MatrixStats,StoredMatrix}.h`
-and `simd/dense-multiply.h`), which are links to the files BPCells itself
-compiles, so there is one copy. BPCellsZarr lists BPCells and RcppEigen in
+and `simd/dense-multiply.h`), which are the files BPCells itself compiles
+(they live in `r/inst/include/BPCells` on the `companion_tools` branch), so
+there is one copy. BPCellsZarr lists BPCells and RcppEigen in
 `LinkingTo`. What that costs, found while trying it:
 
 - **Two functions are copied.** `MatrixLoader<double>`'s default dense
@@ -131,12 +136,75 @@ compiles, so there is one copy. BPCellsZarr lists BPCells and RcppEigen in
 | 1 | Read sparse AnnData-zarr (`csr_matrix`, `csc_matrix`), zarr v2 and v3 | BPCells headers (`xptr-cpp-route`), Rcppz5 buffer API | done: 105 test expectations, four real stores checked (6 expectations each), and anndataR's `example_v3.zarr` opens |
 | 2 | Dense `X` (a 2D zarr array) | N-D reads in BPCellsZarr, as BPCells does for dense HDF5 | not started (a dense `X` is a clear error today) |
 | 3 | AnnData objects nested in a larger store (`tables/<name>/X`, layers, `obsm`) | Phase 1; a thin wrapper that locates the group | not started (any group, such as `layers/counts` or a table's root, can already be opened with `group =`) |
-| 4 | Writing (`write_matrix_anndata_zarr()`) | An append-style writer in Rcppz5, a `BulkNumWriter` over it, and the writer headers of BPCells installed too | not started |
+| 4 | Writing: `write_matrix_zarr()` / `open_matrix_zarr()`, BPCells' own unpacked layout | Rcppz5's append writer; the shared `MatrixLoader` interface of BPCells | done: 349 test expectations; also read back by zarr-python 3.5 (v2 and v3, five codecs) |
+| 4b | Writing an AnnData store (`write_matrix_anndata_zarr()`) | The same loop with AnnData's array names, plus `obs` and `var`; Rcppz5's `z5_drop_consolidated()` | done: 405 test expectations; read by anndata 0.11, 0.12 and 0.13 (zarr 2.18 and 3.x, v2 and v3), also when a layer is added to a store they wrote |
 | 5 | Remote stores (S3, GCS), zip stores | Rcppz5 (z5 has S3 handles; not wired) | not started |
 
-Phases 1 to 3 only read. Writing is the largest open item: zarr has no
-unlimited dimension, so a streaming writer cannot grow an array the way
-BPCells' HDF5 writer does and has to finalise the shape at the end.
+Phases 1 to 3 only read. Zarr has no unlimited dimension, so a streaming
+writer cannot grow an array the way BPCells' HDF5 writer does: Rcppz5's append
+writer keeps the shape on disk at 0 until `finalize()`, so an interrupted write
+leaves a valid empty array, never a short one that looks complete.
+
+### How writing works, and what it leaves out
+
+- `src/zarr_write.cpp` walks BPCells' `MatrixLoader` (the shared header) column
+  by column and appends to the arrays `index`, `val` and `idxptr`, sorting the
+  entries of a column by row when a transform hands them out in another order. It
+  does what `StoredMatrixWriter` does, without that class: it is not among the
+  headers BPCells installs, and a copy compiled here does not load (a spike showed
+  undefined symbols: `VecStringReader` for the unpacked writer, the BP128
+  writers for the packed one, both defined only inside BPCells' library).
+- **Bit-packed matrices are not written or read.** Packing needs BPCells' own
+  code. The ways to get it would be a hook in BPCells that takes a writer or
+  reader builder from another package (built as three exported R functions and
+  about 70 lines of C++, but never tested and not kept, to leave BPCells' R API
+  alone), or copying `bp128.cpp` and Highway here. Zarr compresses the chunks
+  itself, so it was left out, but that has a measurable cost: a matrix of
+  20000 x 3000 with 7.2 million integer counts (macOS, in-memory source) is
+  10.2 MB packed (0.03 s to write), against 13.6 MB with blosc (lz4, byte
+  shuffle; 0.15 s), 16.9 MB with zstd (0.30 s), 17.6 MB with zlib or gzip (1.8 s)
+  and 60.8 MB with no compression (0.17 s). Also, a bit-packed matrix made
+  elsewhere cannot be opened, and the error says so.
+- The loop runs on the R thread and checks for interrupts as it goes, unlike
+  BPCells' own writers, which run on a worker thread: there is no R thread-safety
+  issue with the names and no `run_with_R_interrupt_check` to share.
+- The matrix is written into a temporary group next to the target and moved into
+  place when complete. A failure or interrupt removes it, and also the store and
+  the groups on the way if the write created them. `overwrite = TRUE` replaces only
+  a group that holds a BPCells matrix, by renaming the old one aside first.
+- BPCells' HDF5 chunk size of 1024 is a poor default here, since each chunk is a
+  file: in the reader benchmark, chunks of 4096 elements were 2.6 times slower to
+  scan and about 12 times slower for random subsets of cells; writing the matrix
+  above with zstd took 2.05 s at 1024 elements and 0.30 s at 2^18. The default is
+  2^18 elements.
+- **The AnnData writer is the same loop** with three differences, selected by a flag of
+  `zarr_write_matrix_cpp()`: the arrays are `indices` (int32, which is what scipy
+  uses; a matrix with row indices of 2^31 or more is refused), `data` and `indptr`
+  (int64), and nothing else is written by the C++ code. R then sets `shape`,
+  `encoding-type` (`csr_matrix` or `csc_matrix`, by the orientation the matrix has
+  after the transpose) and `encoding-version` on the group, as the last step before
+  it is moved into place. It is as fast as the native writer and the files are the
+  same size (20000 x 3000, 7.2 million counts: zlib 1.7 s and 17.4 MB, zstd 0.26 s
+  and 14.8 MB, blosc 0.14 s and 14.9 MB).
+- `obs` and `var` are written only if they are missing, as BPCells' HDF5 writer does,
+  with `_index` as the only column (an empty `column-order`). They go through the
+  same temporary-group-then-rename step as `X`, and all are moved in together or not
+  at all. If they are there, their lengths must match (an error) and their names
+  should (a warning). The root group gets the `anndata` encoding and the groups
+  on the way to `layers/...` get the `dict` encoding, unless they are there.
+- **Consolidated metadata.** anndata and SpatialData with zarr-python 3 write the
+  metadata of the whole hierarchy into the root `zarr.json`. A group added later is not in it,
+  and `anndata.read_zarr()` does not see it: adding `layers/counts` to a store
+  written by anndata 0.13 gave `list(adata.layers) == [None]`. For zarr v2
+  stores of anndata 0.11 there is no such file and the layer was visible. The writer
+  removes the copy from the group and from the groups above it
+  (`Rcppz5::z5_drop_consolidated()`), after which readers list the directories, and
+  warns if that fails.
+- The zarr format defaults to that of the store (`NULL`), because modern anndata
+  writes v3 and `zarr_format = 2` against such a store is an error.
+- The default codec is zlib (gzip for v3) because every zarr reader has it. It is
+  also the slowest (see the numbers above): `codec = "zstd"` or `"blosc"` is 6 to 12
+  times faster to write and smaller, for readers that have them.
 
 ## Testing
 
@@ -156,11 +224,12 @@ BPCells' HDF5 writer does and has to finalise the shape at the end.
 
 - This is the route Ben Parks outlined: pass external pointers between the
   packages, with the base classes shared through `inst/include`. The first route
-  tried, a small C interface in BPCells (`export-cpp-api` branch of the fork),
+  tried, a small C interface in BPCells (an `export-cpp-api` branch, not part of `companion_tools`),
   needs one exported function but no shared class layout and has a version
   check; it is kept on that branch.
 - Whether BPCells should install these headers upstream, or BPCellsZarr should
   carry a patch until it does.
-- The headers are symbolic links. `R CMD build` and `R CMD INSTALL` turn them
-  into files (checked on macOS); a Windows checkout without symlink support
-  would not, and installing from a GitHub zip archive there needs a check.
+- On the `companion_tools` branch the headers are real files in
+  `r/inst/include/BPCells`, so a Windows checkout or a GitHub zip archive does
+  not depend on symbolic links (the per-file links of the `xptr-cpp-route`
+  branch did, on checkout).

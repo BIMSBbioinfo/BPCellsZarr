@@ -8,6 +8,8 @@
 // If BPCells changes these signatures, this package stops loading, with an
 // error naming the symbol: update the copies here.
 
+#include "bpcells_check.h"
+
 #include <cstddef>
 #include <cstdint>
 

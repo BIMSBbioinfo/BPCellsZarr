@@ -43,7 +43,7 @@ jobs:
         shell: Rscript {0}
         run: |
           install.packages("remotes")
-          remotes::install_github("Artur-man/BPCells/r", ref = "export-cpp-api")
+          remotes::install_github("BIMSBbioinfo/BPCells/r", ref = "companion_tools")
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
