@@ -5,18 +5,14 @@ export(open_matrix_zarr)
 export(write_matrix_anndata_zarr)
 export(write_matrix_zarr)
 importClassesFrom(BPCells,IterableMatrix)
-importFrom(BPCells,
-  iterate_matrix,
-  matrix_inputs,
-  matrix_type,
-  short_description
-)
+importFrom(BPCells,iterate_matrix)
+importFrom(BPCells,matrix_inputs)
+importFrom(BPCells,matrix_type)
+importFrom(BPCells,short_description)
 importFrom(Rcpp,sourceCpp)
 importFrom(Rcppz5,z5_info)
-importFrom(methods,
-  new,
-  setClass,
-  setMethod
-)
+importFrom(methods,new)
+importFrom(methods,setClass)
+importFrom(methods,setMethod)
 importMethodsFrom(BPCells,t)
 useDynLib(BPCellsZarr, .registration = TRUE)
