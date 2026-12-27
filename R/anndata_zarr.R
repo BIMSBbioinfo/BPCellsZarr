@@ -76,10 +76,12 @@ setClass("AnnDataMatrixZarr",
 )
 
 setMethod("matrix_type", "AnnDataMatrixZarr", function(x) x@type)
+# The matrix has no BPCells matrices inside it. The default method looks for a
+# `matrix` slot and fails without one, and t() calls it.
 setMethod("matrix_inputs", "AnnDataMatrixZarr", function(x) list())
 setMethod("iterate_matrix", "AnnDataMatrixZarr", function(x) {
   # the loader reads the matrix as it is stored, column-major; `x` may be its
-  # transpose, and its names are those of the dimensions as seen by the loader
+  # transpose, and its names are those of the dimensions as seen by the loader.
   if (x@transpose) x <- t(x)
   dn <- denormalize_dimnames(x@dimnames)
   zarr_csc_loader_cpp(
@@ -217,7 +219,8 @@ anndata_zarr_info <- function(path, group) {
   names_for <- function(extent) {
     if (is.null(obs) || is.null(var) || obs$length == var$length) return(NULL)
     index <- if (obs$length == extent) obs else if (var$length == extent) var else NULL
-    if (is.null(index)) NULL else index_names(Rcppz5::z5_read(path, index$key), index$key)
+    if (is.null(index)) return(NULL)
+    index_names(Rcppz5::z5_read(path, index$key), index$key)
   }
 
   list(

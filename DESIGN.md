@@ -14,7 +14,7 @@ support lives in a companion package, so BPCells' build does not grow
 
 ```
                  BPCells                          Rcppz5
-        (matrices, C interface)           (zarr / n5 reader, C interface)
+        (matrices, C++ headers)           (zarr / n5 reader, C interface)
                    ▲                                ▲
                    │ Imports, LinkingTo             │ Imports, LinkingTo
                    └───────────── BPCellsZarr ──────┘
@@ -22,12 +22,16 @@ support lives in a companion package, so BPCells' build does not grow
 
 - BPCells knows nothing about zarr or Rcppz5. Rcppz5 knows nothing about BPCells.
 - BPCellsZarr is the only package that needs both. It is built as C++17 and
-  includes only two plain-C headers, `BPCells/c_api.h` and `Rcppz5/c_api.h`:
-  it compiles no z5 and links no codec libraries.
-- Neither boundary shares C++ classes. A boundary is a C struct of function
-  pointers with a version and a size, so the three packages do not have to be
-  built with the same headers, and nothing depends on vtable layout or
-  template instantiations across shared libraries.
+  includes eight of the headers BPCells installs (`BPCells/matrixIterators/StoredMatrix.h`
+  and what it needs, see below) and one plain-C header, `Rcppz5/c_api.h`: it
+  compiles no z5 and links no codec libraries.
+- The Rcppz5 boundary is a C struct of function pointers with a version and a
+  size, so Rcppz5 and BPCellsZarr do not have to be built with the same headers.
+- The BPCells boundary is BPCells' own C++ classes (`BulkNumReader`,
+  `NumReader`, `StringReader`, `StoredMatrix`), shared through the headers
+  BPCells installs, as Ben Parks suggested in the issue above. BPCellsZarr
+  builds a `StoredMatrix` itself and hands it to R as an external pointer;
+  BPCells takes it from there. BPCells exports no function for this.
 
 Not on CRAN: BPCellsZarr depends on Rcppz5, which is not either. Install from
 r-universe or GitHub.
@@ -43,22 +47,40 @@ open_matrix_anndata_zarr(path, group = "X")                       (R)
 
 iterate_matrix(<AnnDataMatrixZarr>)                      (R -> C++, per use)
    open 3 Rcppz5 handles (X/indices, X/data, X/indptr)   fresh per iteration
-   wrap each as a BPCells_num_source (callbacks into Rcppz5's read())
-   BPCells_api->make_csc_matrix(...)  -> external pointer to a MatrixLoader<T>
+   wrap each as a BulkNumReader<T> (read() calls into Rcppz5)
+   StoredMatrix<T>(readers, names)  -> external pointer to a MatrixLoader<T>
 ```
 
 A fresh set of handles per `iterate_matrix()` is deliberate: BPCells iterates
 a matrix many times, each from the start, and each iteration needs its own
 read position and chunk cache.
 
-### Why callbacks and not shared C++ classes
+### Sharing BPCells' C++ classes
 
-The alternative is to export BPCells' headers and let BPCellsZarr derive from
-`BPCells::ReaderBuilder`. That makes the companion depend on the exact layout
-of BPCells' virtual classes and on which of its templates are compiled where.
-A source that is "a stream of `uint32` with `size()`, `seek()` and `load()`" is
-all `StoredMatrix` needs, and one indirect call per `load()` (thousands of
-elements) costs nothing. The interface can grow by appending fields.
+BPCells installs eight headers (`R_xptr_wrapper.h`, `arrayIO/array_interfaces.h`,
+`arrayIO/bp128.h`, `matrixIterators/{MatrixIterator,MatrixOps,MatrixStats,StoredMatrix}.h`
+and `simd/dense-multiply.h`), which are links to the files BPCells itself
+compiles, so there is one copy. BPCellsZarr lists BPCells and RcppEigen in
+`LinkingTo`. What that costs, found while trying it:
+
+- **Two functions are copied.** `MatrixLoader<double>`'s default dense
+  multiplication calls two SIMD helpers that exist only inside BPCells' library.
+  The `StoredMatrix` compiled here has its own copy of that class and so needs
+  them: without them the package does not load (`symbol not found`). They are
+  defined, as plain loops, in `src/bpcells_simd_fallback.cpp`. The results are
+  the same; dense multiplication of a zarr-backed matrix of doubles is
+  somewhat slower than for BPCells' own matrices (in memory 1.2x to 1.7x, much
+  less when reading from disk). Nothing else is affected.
+- **No guard against drift.** The class layout is shared, not negotiated. If
+  BPCells adds or reorders a virtual method of `MatrixLoader`, a BPCellsZarr
+  built against the old headers must be rebuilt; it does not notice. Rebuild
+  BPCellsZarr whenever BPCells is updated. If BPCells changes the signature of
+  one of the two helpers, BPCellsZarr stops loading.
+- **A reader must follow BPCells' rules.** For example `StringReader::get()`
+  returns `NULL` past the last name, since the writers loop until they see it,
+  and `BulkNumReader::load()` is never asked for more than remains.
+- **Names are copied up front** (see below), because the reader outlives the call
+  and runs on another thread.
 
 ## Matrix layout and types (mirrors BPCells' own AnnData-HDF5 reader)
 
@@ -86,7 +108,8 @@ elements) costs nothing. The interface can grow by appending fields.
   `R_Reprotect: only -3 protected items`). A real table with an
   int64 `obs` index is how this showed up. BPCellsZarr converts index
   values to decimal strings itself (`sprintf("%.0f")`; `as.character(100000)`
-  is `"1e+05"`), and BPCells' C interface also copies names on the main thread.
+  is `"1e+05"`), and `NamesReader` copies them into `std::string`s on the main
+  thread, so nothing on the worker thread touches R.
 - BPCells has no operations on `uint64` matrices (only `uint32`, `float` and
   `double` have `convert_matrix_*`). A `uint64` store opens and iterates, but
   most transforms and `as(, "dgCMatrix")` are unavailable. This is BPCells'
@@ -105,10 +128,10 @@ elements) costs nothing. The interface can grow by appending fields.
 
 | Phase | What | Needs | Status |
 | --- | --- | --- | --- |
-| 1 | Read sparse AnnData-zarr (`csr_matrix`, `csc_matrix`), zarr v2 and v3 | BPCells C interface (`export-cpp-api`), Rcppz5 buffer API | done: 105 test expectations, four real stores checked (6 expectations each), and anndataR's `example_v3.zarr` opens |
+| 1 | Read sparse AnnData-zarr (`csr_matrix`, `csc_matrix`), zarr v2 and v3 | BPCells headers (`xptr-cpp-route`), Rcppz5 buffer API | done: 105 test expectations, four real stores checked (6 expectations each), and anndataR's `example_v3.zarr` opens |
 | 2 | Dense `X` (a 2D zarr array) | N-D reads in BPCellsZarr, as BPCells does for dense HDF5 | not started (a dense `X` is a clear error today) |
 | 3 | AnnData objects nested in a larger store (`tables/<name>/X`, layers, `obsm`) | Phase 1; a thin wrapper that locates the group | not started (any group, such as `layers/counts` or a table's root, can already be opened with `group =`) |
-| 4 | Writing (`write_matrix_anndata_zarr()`) | An append-style writer in Rcppz5 and a matching *sink* interface in BPCells | not started |
+| 4 | Writing (`write_matrix_anndata_zarr()`) | An append-style writer in Rcppz5, a `BulkNumWriter` over it, and the writer headers of BPCells installed too | not started |
 | 5 | Remote stores (S3, GCS), zip stores | Rcppz5 (z5 has S3 handles; not wired) | not started |
 
 Phases 1 to 3 only read. Writing is the largest open item: zarr has no
@@ -131,8 +154,13 @@ BPCells' HDF5 writer does and has to finalise the shape at the end.
 
 ## Open questions
 
-- Ben has said he plans his own interop change for BPCells. The C interface
-  here is a proposal on the `export-cpp-api` branch of the fork; if his design
-  differs, only the thin glue in `src/` changes.
-- Whether BPCells should accept this interface upstream, or BPCellsZarr should
+- This is the route Ben Parks outlined: pass external pointers between the
+  packages, with the base classes shared through `inst/include`. The first route
+  tried, a small C interface in BPCells (`export-cpp-api` branch of the fork),
+  needs one exported function but no shared class layout and has a version
+  check; it is kept on that branch.
+- Whether BPCells should install these headers upstream, or BPCellsZarr should
   carry a patch until it does.
+- The headers are symbolic links. `R CMD build` and `R CMD INSTALL` turn them
+  into files (checked on macOS); a Windows checkout without symlink support
+  would not, and installing from a GitHub zip archive there needs a check.

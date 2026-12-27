@@ -8,6 +8,13 @@
 \description{
 A companion to BPCells that opens matrices stored in zarr (v2 and v3) and AnnData-zarr stores as BPCells iterable matrices, reading them with the Rcppz5 package.
 }
+\seealso{
+Useful links:
+\itemize{
+  \item \url{http://bioinformatics.mdc-berlin.de/BPCellsZarr/}
+}
+
+}
 \author{
 \strong{Maintainer}: Artür Manukyan \email{artuer.manukyan@mdc-berlin.de}
 
