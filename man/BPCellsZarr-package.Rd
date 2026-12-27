@@ -6,7 +6,7 @@
 \alias{BPCellsZarr-package}
 \title{BPCellsZarr: Zarr and AnnData-Zarr Matrix Backends for BPCells}
 \description{
-A companion to BPCells that opens matrices stored in zarr (v2 and v3) and AnnData-zarr stores as BPCells iterable matrices, reading them with the Rcppz5 package.
+A companion to BPCells that reads and writes matrices stored in zarr (v2 and v3) and AnnData-zarr stores as BPCells iterable matrices, using the Rcppz5 package.
 }
 \seealso{
 Useful links:

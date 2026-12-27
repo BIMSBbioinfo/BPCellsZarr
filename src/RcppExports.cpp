@@ -12,8 +12,8 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
 // zarr_csc_loader_cpp
-SEXP zarr_csc_loader_cpp(std::string path, std::string group, std::string type, double row_count, SEXP row_names, SEXP col_names, double buffer_size, double read_size);
-RcppExport SEXP _BPCellsZarr_zarr_csc_loader_cpp(SEXP pathSEXP, SEXP groupSEXP, SEXP typeSEXP, SEXP row_countSEXP, SEXP row_namesSEXP, SEXP col_namesSEXP, SEXP buffer_sizeSEXP, SEXP read_sizeSEXP) {
+SEXP zarr_csc_loader_cpp(std::string path, std::string group, std::string type, double row_count, SEXP row_names, SEXP col_names, double buffer_size, double read_size, std::string index_array, std::string value_array, std::string ptr_array);
+RcppExport SEXP _BPCellsZarr_zarr_csc_loader_cpp(SEXP pathSEXP, SEXP groupSEXP, SEXP typeSEXP, SEXP row_countSEXP, SEXP row_namesSEXP, SEXP col_namesSEXP, SEXP buffer_sizeSEXP, SEXP read_sizeSEXP, SEXP index_arraySEXP, SEXP value_arraySEXP, SEXP ptr_arraySEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -25,13 +25,37 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< SEXP >::type col_names(col_namesSEXP);
     Rcpp::traits::input_parameter< double >::type buffer_size(buffer_sizeSEXP);
     Rcpp::traits::input_parameter< double >::type read_size(read_sizeSEXP);
-    rcpp_result_gen = Rcpp::wrap(zarr_csc_loader_cpp(path, group, type, row_count, row_names, col_names, buffer_size, read_size));
+    Rcpp::traits::input_parameter< std::string >::type index_array(index_arraySEXP);
+    Rcpp::traits::input_parameter< std::string >::type value_array(value_arraySEXP);
+    Rcpp::traits::input_parameter< std::string >::type ptr_array(ptr_arraySEXP);
+    rcpp_result_gen = Rcpp::wrap(zarr_csc_loader_cpp(path, group, type, row_count, row_names, col_names, buffer_size, read_size, index_array, value_array, ptr_array));
     return rcpp_result_gen;
+END_RCPP
+}
+// zarr_write_matrix_cpp
+void zarr_write_matrix_cpp(SEXP matrix, std::string path, std::string group, std::string type, bool row_major, bool anndata, double chunk, std::string codec, int level, int zarr_format, double buffer_size);
+RcppExport SEXP _BPCellsZarr_zarr_write_matrix_cpp(SEXP matrixSEXP, SEXP pathSEXP, SEXP groupSEXP, SEXP typeSEXP, SEXP row_majorSEXP, SEXP anndataSEXP, SEXP chunkSEXP, SEXP codecSEXP, SEXP levelSEXP, SEXP zarr_formatSEXP, SEXP buffer_sizeSEXP) {
+BEGIN_RCPP
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type matrix(matrixSEXP);
+    Rcpp::traits::input_parameter< std::string >::type path(pathSEXP);
+    Rcpp::traits::input_parameter< std::string >::type group(groupSEXP);
+    Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< bool >::type row_major(row_majorSEXP);
+    Rcpp::traits::input_parameter< bool >::type anndata(anndataSEXP);
+    Rcpp::traits::input_parameter< double >::type chunk(chunkSEXP);
+    Rcpp::traits::input_parameter< std::string >::type codec(codecSEXP);
+    Rcpp::traits::input_parameter< int >::type level(levelSEXP);
+    Rcpp::traits::input_parameter< int >::type zarr_format(zarr_formatSEXP);
+    Rcpp::traits::input_parameter< double >::type buffer_size(buffer_sizeSEXP);
+    zarr_write_matrix_cpp(matrix, path, group, type, row_major, anndata, chunk, codec, level, zarr_format, buffer_size);
+    return R_NilValue;
 END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_BPCellsZarr_zarr_csc_loader_cpp", (DL_FUNC) &_BPCellsZarr_zarr_csc_loader_cpp, 8},
+    {"_BPCellsZarr_zarr_csc_loader_cpp", (DL_FUNC) &_BPCellsZarr_zarr_csc_loader_cpp, 11},
+    {"_BPCellsZarr_zarr_write_matrix_cpp", (DL_FUNC) &_BPCellsZarr_zarr_write_matrix_cpp, 11},
     {NULL, NULL, 0}
 };
 

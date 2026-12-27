@@ -3,6 +3,8 @@
 // the headers it installs (LinkingTo: BPCells); Rcppz5 is reached through its
 // plain-C header, so no z5 and no codec libraries are compiled here.
 
+#include "bpcells_check.h"
+
 #define RCPP_EIGEN
 #define EIGEN_PERMANENTLY_DISABLE_STUPID_WARNINGS
 
@@ -10,6 +12,8 @@
 #include <BPCells/arrayIO/array_interfaces.h>
 #include <BPCells/matrixIterators/StoredMatrix.h>
 #include <Rcppz5/c_api.h>
+
+#include "rcppz5_types.h"
 
 #include <algorithm>
 #include <memory>
@@ -21,14 +25,6 @@
 namespace {
 
     using namespace BPCells;
-
-    // The type Rcppz5 reads (and converts) the elements of an array into
-    template <class T> constexpr Rcppz5_type rcppz5_type() {
-        if constexpr (std::is_same_v<T, uint32_t>) return RCPPZ5_UINT32;
-        else if constexpr (std::is_same_v<T, uint64_t>) return RCPPZ5_UINT64;
-        else if constexpr (std::is_same_v<T, float>) return RCPPZ5_FLOAT32;
-        else return RCPPZ5_FLOAT64;
-    }
 
     // One 1D zarr array being streamed: BPCells' size() / seek() / load() on top
     // of Rcppz5's open-once, read-a-region interface. It owns the array handle.
@@ -113,19 +109,26 @@ namespace {
             std::vector<std::string> names_;
     };
 
+    // The three arrays of a column-major sparse matrix: AnnData calls them
+    // `indices`, `data` and `indptr`, BPCells' own layout `index`, `val` and `idxptr`
+    struct ArrayNames {
+        std::string index, value, col_ptr;
+    };
+
     template <class T>
     SEXP build_loader(const Rcppz5_api * z5, const std::string & path, const std::string & prefix,
-                      uint32_t row_count, SEXP row_names, SEXP col_names, uint32_t buffer_size,
-                      uint32_t read_size) {
-        auto index = open_reader<uint32_t>(z5, path, prefix + "indices");
-        auto value = open_reader<T>(z5, path, prefix + "data");
-        auto col_ptr = open_reader<uint64_t>(z5, path, prefix + "indptr");
+                      const ArrayNames & names, uint32_t row_count, SEXP row_names, SEXP col_names,
+                      uint32_t buffer_size, uint32_t read_size) {
+        auto index = open_reader<uint32_t>(z5, path, prefix + names.index);
+        auto value = open_reader<T>(z5, path, prefix + names.value);
+        auto col_ptr = open_reader<uint64_t>(z5, path, prefix + names.col_ptr);
         if(index->size() != value->size()) {
-            Rcpp::stop("'%sindices' and '%sdata' have different lengths (%.0f and %.0f)", prefix.c_str(),
-                       prefix.c_str(), static_cast<double>(index->size()), static_cast<double>(value->size()));
+            Rcpp::stop("'%s%s' and '%s%s' have different lengths (%.0f and %.0f)", prefix.c_str(),
+                       names.index.c_str(), prefix.c_str(), names.value.c_str(),
+                       static_cast<double>(index->size()), static_cast<double>(value->size()));
         }
         if(col_ptr->size() == 0) {
-            Rcpp::stop("'%sindptr' is empty", prefix.c_str());
+            Rcpp::stop("'%s%s' is empty", prefix.c_str(), names.col_ptr.c_str());
         }
 
         auto rn = std::make_unique<NamesReader>(row_names, "row names");
@@ -147,15 +150,16 @@ namespace {
 
 }
 
-// A BPCells matrix loader over the arrays `indices`, `data` and `indptr` of
-// the CSC sparse matrix stored in group `group` of the zarr store `path`.
-// `type` is one of "uint32_t", "uint64_t", "float", "double". `row_names` and
-// `col_names` have the orientation of the CSC matrix: a character vector, or
-// NULL for none.
+// A BPCells matrix loader over the arrays `index_array`, `value_array` and
+// `ptr_array` of the CSC sparse matrix stored in group `group` of the zarr
+// store `path`. `type` is one of "uint32_t", "uint64_t", "float", "double".
+// `row_names` and `col_names` have the orientation of the CSC matrix: a
+// character vector, or NULL for none.
 // [[Rcpp::export]]
 SEXP zarr_csc_loader_cpp(std::string path, std::string group, std::string type,
                          double row_count, SEXP row_names, SEXP col_names,
-                         double buffer_size, double read_size) {
+                         double buffer_size, double read_size,
+                         std::string index_array, std::string value_array, std::string ptr_array) {
     const Rcppz5_api * z5 = Rcppz5_load_api();
     if(z5 == nullptr) {
         Rcpp::stop("the installed Rcppz5 is older than this BPCellsZarr needs");
@@ -170,9 +174,10 @@ SEXP zarr_csc_loader_cpp(std::string path, std::string group, std::string type,
     const std::string prefix = group.empty() ? "" : group + "/";
     const uint32_t rows = static_cast<uint32_t>(row_count);
     const uint32_t buffer = static_cast<uint32_t>(buffer_size), read = static_cast<uint32_t>(read_size);
-    if(type == "uint32_t") return build_loader<uint32_t>(z5, path, prefix, rows, row_names, col_names, buffer, read);
-    if(type == "uint64_t") return build_loader<uint64_t>(z5, path, prefix, rows, row_names, col_names, buffer, read);
-    if(type == "float")    return build_loader<float>(z5, path, prefix, rows, row_names, col_names, buffer, read);
-    if(type == "double")   return build_loader<double>(z5, path, prefix, rows, row_names, col_names, buffer, read);
+    const ArrayNames names{index_array, value_array, ptr_array};
+    if(type == "uint32_t") return build_loader<uint32_t>(z5, path, prefix, names, rows, row_names, col_names, buffer, read);
+    if(type == "uint64_t") return build_loader<uint64_t>(z5, path, prefix, names, rows, row_names, col_names, buffer, read);
+    if(type == "float")    return build_loader<float>(z5, path, prefix, names, rows, row_names, col_names, buffer, read);
+    if(type == "double")   return build_loader<double>(z5, path, prefix, names, rows, row_names, col_names, buffer, read);
     Rcpp::stop("unsupported matrix type '%s'", type.c_str());
 }
