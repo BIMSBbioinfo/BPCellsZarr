@@ -1,6 +1,6 @@
 Package: BPCellsZarr
-Title: Zarr and AnnData-Zarr Matrix Backends for BPCells
-Version: 0.0.0.9000
+Title: Zarr Backends for BPCells
+Version: 0.1.0
 Authors@R: 
     person("Artür", "Manukyan", , "artuer.manukyan@mdc-berlin.de", role = c("aut", "cre"))
 Description: A companion to BPCells that reads and writes matrices stored in
